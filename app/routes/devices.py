@@ -1,5 +1,7 @@
 """Device and alert endpoints."""
 
+from collections.abc import Iterator
+
 import structlog
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
@@ -12,7 +14,10 @@ from app.models import (
 	DeviceSummary,
 	StatusUpdate,
 )
+from app.config import REPOSITORY_BACKEND
+from app.db.mongo import get_db as get_mongo_database
 from app.db.session import get_db
+from app.repositories.mongo_device_repository import MongoDeviceRepository
 from app.repositories.mysql_device_repository import MySqlDeviceRepository
 from app.services.device_service import DeviceService
 from app.services.probe import simulate_device_probe
@@ -22,7 +27,20 @@ router = APIRouter()
 route_logger = structlog.get_logger("netpulse.routes")
 
 
-def get_device_service(session: Session = Depends(get_db, scope="function")) -> DeviceService:
+def get_repository_session() -> Iterator[Session | None]:
+	if REPOSITORY_BACKEND == "mongodb":
+		yield None
+		return
+	yield from get_db()
+
+
+def get_device_service(
+	session: Session | None = Depends(get_repository_session, scope="function"),
+) -> DeviceService:
+	if REPOSITORY_BACKEND == "mongodb":
+		return DeviceService(MongoDeviceRepository(get_mongo_database()))
+	if session is None:
+		raise RuntimeError("MySQL repository requires a database session")
 	return DeviceService(MySqlDeviceRepository(session))
 
 

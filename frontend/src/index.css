@@ -1,0 +1,61 @@
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-sans/700.css';
+
+:root {
+  font-family: 'IBM Plex Sans', sans-serif;
+  color: #17241f;
+  background: #f2f6f3;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-weight: 400;
+  --ink: #17241f;
+  --muted: #788780;
+  --line: #e2e9e4;
+  --green: #14785c;
+  --green-dark: #0e6049;
+  --green-soft: #e7f3ed;
+  --coral: #c75846;
+  --coral-soft: #fbefec;
+  --amber: #a76e1b;
+  --paper: #ffffff;
+  --wash: #f2f6f3;
+  --sidebar: #122a24;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.58; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+  outline: 3px solid #79b89d;
+  outline-offset: 2px;
+}
+
+a { color: inherit; }
+h1, h2, p { margin: 0; }
+::selection { color: #fff; background: #14785c; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

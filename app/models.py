@@ -31,6 +31,7 @@ class DeviceCreate(BaseModel):
 	device_type: DeviceType
 	ip_address: IPv4Address
 	status: DeviceStatus = "online"
+	location: str | None = None
 
 
 class DeviceResponse(DeviceCreate):

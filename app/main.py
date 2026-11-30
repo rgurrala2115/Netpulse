@@ -3,13 +3,18 @@
 import re
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi_offline import FastAPIOffline
 
 import app.db.models  # noqa: F401
+from app.config import REPOSITORY_BACKEND
+from app.db.collections import ensure_indexes
+from app.db.mongo import close_mongo_client, get_db as get_mongo_database
 from app.logging_config import configure_logging
 from app.routes.devices import router
 from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError
@@ -18,7 +23,26 @@ from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFound
 configure_logging()
 logger = structlog.get_logger("netpulse.app")
 
-app = FastAPIOffline(title="NetPulse")
+
+@asynccontextmanager
+async def lifespan(_app):
+	try:
+		if REPOSITORY_BACKEND == "mongodb":
+			ensure_indexes(get_mongo_database())
+		yield
+	finally:
+		if REPOSITORY_BACKEND == "mongodb":
+			close_mongo_client()
+
+
+app = FastAPIOffline(title="NetPulse", lifespan=lifespan)
+app.add_middleware(
+	CORSMiddleware,
+	allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+	allow_credentials=True,
+	allow_methods=["*"],
+	allow_headers=["*"],
+)
 app.include_router(router)
 
 

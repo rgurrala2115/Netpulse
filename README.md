@@ -106,3 +106,41 @@ records handled domain errors, and ERROR records unexpected failures.
 Do not log request bodies, passwords, tokens or connection URLs. The redaction
 processor masks exact `password`, `token`, `api_key`, `authorization` and `secret`
 keys as a last-resort safety net.
+
+## MongoDB backend
+
+The same repository contract is also implemented by `MongoDeviceRepository`.
+Install the requirements, ensure MongoDB is reachable, and set
+`REPOSITORY_BACKEND=mongodb` in `.env`; configure `MONGODB_URI`,
+`MONGODB_DB_NAME`, `DEVICES_COLLECTION`, and `ALERTS_COLLECTION` as needed.
+MongoDB remains opt-in, so the existing MySQL backend stays the default. On
+startup the app creates a unique index on `devices.device_id` and lookup indexes
+on `alerts.device_id` and `alerts.timestamp`. The Mongo client is closed during
+application shutdown.
+
+Verify collections and indexes from the project root after copying `.env.example`
+to `.env` and selecting the MongoDB backend:
+
+```sh
+python -c "from app.config import DEVICES_COLLECTION; from app.db.mongo import get_db; from app.db.collections import ensure_indexes; db = get_db(); ensure_indexes(db); print(db.list_collection_names(), db[DEVICES_COLLECTION].index_information())"
+```
+
+The optional `location` device field is included in new MongoDB documents and
+defaults to `None` when reading documents created before that field existed.
+
+## React frontend
+
+The React + Vite console lives in `frontend/`. Copy `frontend/.env.example` to
+`frontend/.env`, then set `VITE_API_BASE_URL` if the FastAPI server is not at
+`http://localhost:8000`. Start the backend with `uvicorn app.main:app --reload`
+and the frontend with:
+
+```sh
+cd frontend
+npm install
+npm run dev
+```
+
+The API client in `frontend/src/api/` centralizes requests. FastAPI allows the
+Vite development origins `localhost:5173` and `127.0.0.1:5173` for credentialed
+requests.
