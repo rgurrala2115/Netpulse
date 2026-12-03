@@ -5,6 +5,49 @@ schemas, atomic writes, eager-loaded relationships and integration tests. It
 defaults to SQLite for a no-service local run. The main NetPulse app remains
 under `app/` and is not changed by this lab.
 
+## Request flowchart
+
+```mermaid
+flowchart TD
+    Client["HTTP client"] --> API["FastAPI route and Pydantic validation"]
+    API -->|"invalid input"| Invalid["422 validation error"]
+    API --> Session["Request-scoped AsyncSession"]
+    Session --> Request{"Endpoint"}
+    Request -->|"POST /devices"| Create["Create device and INFO alert in one transaction"]
+    Create -->|"commit"| Created["Reload created device with alerts"]
+    Create -->|"integrity error"| Conflict["409 Conflict"]
+    Created --> DeviceResponse["Return one device with alerts"]
+    Request -->|"GET /devices"| List["Select devices and eagerly load alerts"]
+    List --> ListResponse["Return a list of devices"]
+    Request -->|"PATCH status"| Find["Select device and eagerly load alerts"]
+    Find -->|"not found"| Missing["404 Not Found"]
+    Find -->|"found"| Update["Update status and add WARNING alert in one transaction"]
+    Update -->|"commit"| DeviceResponse
+```
+
+## Data graph
+
+```mermaid
+erDiagram
+  DEVICE_NODES ||--o{ ALERT_EVENTS : has
+  DEVICE_NODES {
+    int id PK
+    string hostname UK
+    string ip_address
+    string status
+    datetime created_at
+  }
+  ALERT_EVENTS {
+    int id PK
+    int device_id FK
+    string severity
+    string message
+  }
+```
+
+The relationship is eagerly loaded for responses. The startup lifespan creates
+these lab tables, which are separate from the main application's tables.
+
 ## Install
 
 From the repository root, create a virtual environment and install the lab
@@ -142,19 +185,19 @@ from sqlalchemy import delete, select, update
 
 # Atomic create: flush makes the generated ID available before commit.
 async with session.begin():
-  node = DeviceNode(hostname="core-rtr-01", ip_address="10.10.1.1")
-  session.add(node)
-  await session.flush()
-  session.add(
-    AlertEvent(device_id=node.id, severity="INFO", message="Onboarded")
-  )
+    node = DeviceNode(hostname="core-rtr-01", ip_address="10.10.1.1")
+    session.add(node)
+    await session.flush()
+    session.add(
+        AlertEvent(device_id=node.id, severity="INFO", message="Onboarded")
+    )
 
 # Read by primary key or with an explicit select statement.
 node = await session.get(DeviceNode, node_id)
 node = (
-  await session.execute(
-    select(DeviceNode).where(DeviceNode.hostname == "core-rtr-01")
-  )
+    await session.execute(
+        select(DeviceNode).where(DeviceNode.hostname == "core-rtr-01")
+    )
 ).scalar_one_or_none()
 
 # Eager-load related alerts to avoid implicit async lazy loads.
@@ -169,14 +212,14 @@ nodes = (
     )
 ).scalars().all()
 
-  # Atomic bulk update and delete.
-  await session.execute(
+# Atomic bulk update and delete.
+await session.execute(
     update(DeviceNode)
     .where(DeviceNode.id == node_id)
     .values(status="MAINTENANCE")
-  )
-  await session.execute(delete(DeviceNode).where(DeviceNode.id == node_id))
-  await session.commit()
+)
+await session.execute(delete(DeviceNode).where(DeviceNode.id == node_id))
+await session.commit()
 ```
 
 For MySQL connection pools, this lab enables `pool_pre_ping=True` and
@@ -196,3 +239,13 @@ allows already-loaded ORM attributes to remain available after a transaction.
   `AsyncSessionLocal` and observe attribute access after commit. Then remove
   `selectinload` from `list_devices` and observe why eager loading matters when
   the response schema serializes nested alerts.
+
+  ## Next improvements
+
+  1. Validate IP addresses and constrain status values and lengths consistently
+    across SQLite and MySQL.
+  2. Add pagination and explicit tests for invalid input and transactional failures.
+  3. Use migrations instead of startup `create_all` for deployed environments,
+    and run the integration suite against a dedicated MySQL instance in CI.
+  4. Restrict duplicate-hostname error handling to the relevant constraint and
+    add authentication and authorization before exposing the API publicly.

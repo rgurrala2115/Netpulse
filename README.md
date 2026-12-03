@@ -33,8 +33,8 @@ execute (201):
 
 In `PATCH /devices/{device_id}/status`, enter `RTR-101` and execute twice with
 `{"status": "offline"}` (200 each time). `GET /alerts` contains exactly one
-alert. Registering `RTR-101` again returns 409. If it already exists, restart
-the server or use a different ID such as `RTR-102`.
+alert. Registering `RTR-101` again returns 409. If it already exists, use a
+different ID such as `RTR-102`.
 
 Register a second device with `device_id` `SW-102`, device type `switch`, and
 IP address `192.168.10.2`. `GET /devices/summary` reports device counts and
@@ -65,6 +65,84 @@ NetPulse is one deployable modular monolith: its layers run together in one
 application process. The MySQL repository implements the same protocol methods
 and is injected into the service; changing repositories does not change business
 rules.
+
+### Project workflow and feature map
+
+The repository contains three separate execution paths. The diagram shows
+where each feature lives; arrows do not imply integration between the main
+application and the standalone labs.
+
+```mermaid
+flowchart TD
+	subgraph Main["Main NetPulse app: app.main"]
+		Client["React console or API client"] --> Routes["FastAPI routes and request tracing"]
+		Routes --> Service["DeviceService"]
+		Service --> Repo["DeviceRepository contract"]
+		Repo --> MySQL["MySQL repository and database"]
+		Repo --> Mongo["MongoDB repository and database"]
+		Service -->|"online to offline"| Alert["Offline alert handler"]
+		Alert --> Repo
+		Routes --> Probe["Simulated probe"]
+	end
+
+	subgraph AsyncLab["Standalone FastAPI lab: Fastapi/"]
+		LabClient["API client or Swagger"] --> LabAPI["Async FastAPI routes"]
+		LabAPI --> LabDB["Async SQLAlchemy: SQLite or MySQL"]
+		LabDB --> LabRows["Device nodes and alert events"]
+	end
+
+	subgraph SagaLab["Standalone saga lab: saga/"]
+		Operator["CLI or Python caller"] --> Orchestrator["Onboarding orchestrator"]
+		Orchestrator --> Steps["Register target, assign slot, enable rule"]
+		Steps --> SagaDB["Saga tables: state, idempotency and outbox"]
+		Orchestrator -->|"failure"| Recovery["Reverse compensation, retries and dead letter"]
+		Recovery --> SagaDB
+		EventCaller["Python caller enqueues offline event"] --> Relay["In-process outbox relay"]
+		Relay --> Escalation["Incident and notification handlers"]
+		Escalation --> SagaDB
+	end
+```
+
+The main app selects either MySQL or MongoDB; its in-memory repository is used
+for isolated tests. The saga CLI and event relay are invoked separately: neither
+the main app's device registration nor its offline alert automatically starts a
+saga. The two labs have separate data models and migrations or setup steps.
+
+### Main device-update workflow
+
+```mermaid
+flowchart TD
+	Request["PATCH device status"] --> Find["Find device and remember previous status"]
+	Find --> Exists{"Device found?"}
+	Exists -- No --> Missing["Return 404"]
+	Exists -- Yes --> Update["Update device status"]
+	Update --> Transition{"Was it online and is it now offline?"}
+	Transition -- Yes --> SaveAlert["Save one offline alert through repository"]
+	Transition -- No --> Response["Return updated device"]
+	SaveAlert --> Response
+```
+
+### Device status graph
+
+```mermaid
+stateDiagram-v2
+		[*] --> online: register online
+		[*] --> offline: register offline
+		online --> offline: update; create one alert
+		offline --> online: update
+		online --> online: repeated update; no alert
+		offline --> offline: repeated update; no alert
+```
+
+### Standalone labs
+
+- [FastAPI and SQLAlchemy lab](Fastapi/README.md): async SQLAlchemy with a
+	separate device schema and HTTP API.
+- [Saga lab](saga/README.md): isolated onboarding and escalation examples,
+	with its own migration, outbox, and operator commands.
+
+Neither lab is automatically wired into the main application's routes or
+repository. See each guide for setup, workflow diagrams, and limitations.
 
 ## MySQL, Alembic and runtime
 
@@ -144,3 +222,14 @@ npm run dev
 The API client in `frontend/src/api/` centralizes requests. FastAPI allows the
 Vite development origins `localhost:5173` and `127.0.0.1:5173` for credentialed
 requests.
+
+## Next improvements
+
+1. Add authentication and authorization before deploying the API beyond a
+	trusted environment, and configure allowed origins for deployment.
+2. Run MySQL and MongoDB integration tests in CI, including migration and
+	concurrent update scenarios.
+3. Integrate the saga lab deliberately with the device repository and offline
+	alert pipeline, including durable event delivery and operational monitoring.
+4. Extend device monitoring beyond simulated probes with timeouts, retry limits,
+	and clear failure reporting.
